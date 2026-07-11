@@ -1,53 +1,83 @@
 import math
-
-def binomial_call_price(S0, K, T, r, N, vol):
-    """
-    Price a European call option using a binomial tree.
-
-    S0  = starting stock price
-    K   = strike price
-    T   = time to expiry 
-    r   = risk-free interest rate 
-    N   = number of steps to chop time into
-    vol = volatility 
-    """
-
-     
-    dt = T / N                       
-    u = math.exp(vol * math.sqrt(dt))  
-    d = 1 / u                        
-    q = (math.exp(r * dt) - d) / (u - d)  
-    discount = math.exp(-r * dt)     
-
-    # 2. Find every possible stock price at expiry.
-    #    After N steps, a price with j up-moves has (N - j) down-moves.
-    prices = []
-    for j in range(N + 1):
-        stock_price = S0 * (u ** j) * (d ** (N - j))
-        prices.append(stock_price)
-
-    # 3. Turn each final stock price into the option's payoff.
-    values = []
-    for price in prices:
-        payoff = max(price - K, 0)
-        values.append(payoff)
-
-    # 4. Walk backwards through the tree, one step at a time.
-    for step in range(N):
-        new_values = []
-        for i in range(len(values) - 1):
-            down = values[i]
-            up = values[i + 1]
-            node_value = discount * (q * up + (1 - q) * down)
-            new_values.append(node_value)
-        values = new_values
-
-    return values[0]
+import yfinance as yf
 
 
-price = binomial_call_price(S0=25758, K=25050, T=1/12, r=0.07, N=500, vol=0.096)
-print(f"Option price: {price:.4f}")
+# STEP 1: GET NIFTY DATA
+ticker = yf.Ticker("^NSEI")
 
-for N in [3, 50, 100, 1000]:
-    price = binomial_call_price(S0=100, K=100, T=1, r=0.06, N=N, vol=0.2)
-    print(f"Steps: {N}, Price: {price:.4f}")
+# Current NIFTY price
+spot_price = ticker.history(period="1d")["Close"].iloc[-1]
+
+print("NIFTY Spot Price =", spot_price)
+
+
+# STEP 2: INPUT OPTION DETAILS
+strike_price = 25000      # Example strike
+days_to_expiry = 30
+risk_free_rate = 0.06     # 6%
+
+# Assume volatility is 20%
+volatility = 0.20
+
+# Convert days to years
+T = days_to_expiry / 365
+
+
+# STEP 3: BUILD CRR TREE
+steps = 50
+
+dt = T / steps
+
+u = math.exp(volatility * math.sqrt(dt))
+d = 1 / u
+
+p = (math.exp(risk_free_rate * dt) - d) / (u - d)
+
+
+# STEP 4: STOCK PRICES AT EXPIRY
+stock_prices = []
+
+for i in range(steps + 1):
+
+    stock_price = (
+        spot_price *
+        (u ** (steps - i)) *
+        (d ** i)
+    )
+
+    stock_prices.append(stock_price)
+
+
+# STEP 5: CALL OPTION PAYOFF
+option_values = []
+
+for stock_price in stock_prices:
+
+    payoff = max(stock_price - strike_price, 0)
+
+    option_values.append(payoff)
+
+
+# STEP 6: WORK BACKWARDS
+for step in range(steps, 0, -1):
+
+    new_values = []
+
+    for i in range(step):
+
+        value = (
+            p * option_values[i]
+            +
+            (1 - p) * option_values[i + 1]
+        )
+
+        value = value * math.exp(-risk_free_rate * dt)
+
+        new_values.append(value)
+
+    option_values = new_values
+
+
+# STEP 7: RESULT
+print()
+print("CRR Option Price =", round(option_values[0], 2))
