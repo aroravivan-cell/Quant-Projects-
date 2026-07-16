@@ -1,83 +1,34 @@
 import math
 import yfinance as yf
+import matplotlib.pyplot as plt
 
-
-# STEP 1: GET NIFTY DATA
-ticker = yf.Ticker("^NSEI")
-
-# Current NIFTY price
-spot_price = ticker.history(period="1d")["Close"].iloc[-1]
-
-print("NIFTY Spot Price =", spot_price)
-
-
-# STEP 2: INPUT OPTION DETAILS
-strike_price = 25000      # Example strike
-days_to_expiry = 30
-risk_free_rate = 0.06     # 6%
-
-# Assume volatility is 20%
-volatility = 0.20
-
-# Convert days to years
-T = days_to_expiry / 365
-
-
-# STEP 3: BUILD CRR TREE
-steps = 50
-
+# 1. Setup Parameters
+spot = yf.Ticker("^NSEI").history(period="1d")["Close"].iloc[-1]
+strike, T, r, sigma, steps = 25000, 30/365, 0.06, 0.20, 50
 dt = T / steps
-
-u = math.exp(volatility * math.sqrt(dt))
+u = math.exp(sigma * math.sqrt(dt))
 d = 1 / u
+p = (math.exp(r * dt) - d) / (u - d)
 
-p = (math.exp(risk_free_rate * dt) - d) / (u - d)
+# 2. Calculate terminal stock prices
+terminal_prices = [spot * (u ** (steps - i)) * (d ** i) for i in range(steps + 1)]
 
-
-# STEP 4: STOCK PRICES AT EXPIRY
-stock_prices = []
-
-for i in range(steps + 1):
-
-    stock_price = (
-        spot_price *
-        (u ** (steps - i)) *
-        (d ** i)
-    )
-
-    stock_prices.append(stock_price)
-
-
-# STEP 5: CALL OPTION PAYOFF
-option_values = []
-
-for stock_price in stock_prices:
-
-    payoff = max(stock_price - strike_price, 0)
-
-    option_values.append(payoff)
-
-
-# STEP 6: WORK BACKWARDS
+# 3. Work backwards to find the option price
+option_values = [max(price - strike, 0) for price in terminal_prices]
 for step in range(steps, 0, -1):
-
     new_values = []
-
     for i in range(step):
-
-        value = (
-            p * option_values[i]
-            +
-            (1 - p) * option_values[i + 1]
-        )
-
-        value = value * math.exp(-risk_free_rate * dt)
-
-        new_values.append(value)
-
+        val = (p * option_values[i] + (1 - p) * option_values[i + 1]) * math.exp(-r * dt)
+        new_values.append(val)
     option_values = new_values
 
+print(f"NIFTY Spot: {spot:.2f}")
+print(f"Option Price: {option_values[0]:.2f}")
 
-# STEP 7: RESULT
-print()
-print("CRR Option Price =", round(option_values[0], 2))
+# 4. Visualisation for your Project
+plt.plot(terminal_prices, [max(p - strike, 0) for p in terminal_prices], 'r--')
+plt.title("Option Payoff at Expiry")
+plt.xlabel("Stock Price")
+plt.ylabel("Payoff")
+plt.savefig("payoff.png")
+plt.show()
